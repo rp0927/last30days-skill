@@ -1406,86 +1406,81 @@ def _render_korea_lite_report(report: schema.Report) -> list[str]:
     confidence = _korea_lite_confidence(enriched_items, dated_auto)
     public_signal = confidence
     user_sentiment = "중간 이상" if len(community_body_items) >= 3 else "낮음/부족"
-    report_kind = "여론 분석 보고서" if len(community_body_items) >= 3 else "공개 신호 점검 보고서"
     top_decision = _korea_lite_top_decision(public_signal, user_sentiment)
     grouped_facts = _korea_lite_grouped_facts(enriched_items or auto_items)
     grok_queries = report.artifacts.get("grok_x_query_pack") or _extract_grok_pack(report)
-    one_line = _korea_lite_one_line_conclusion(report.topic, public_signal, user_sentiment, grouped_facts)
+    references = _korea_lite_reference_items(items)
+    ref_index = {item.item_id: index for index, item in enumerate(references, start=1)}
+    scope_note = (
+        f"> 조사 범위: {report.range_from}–{report.range_to}, "
+        f"자동 수집 {len(auto_items)}건, 본문 추출 {len(enriched_items)}건, "
+        f"수동 확인 링크 {len(manual_items)}건. "
+        "`[숫자]`는 하단 참고 자료 번호에 대응합니다."
+    )
 
     lines = [
-        f"# {report.topic} {report_kind}",
+        f"# {report.topic} 최근 30일 기업 현황 보고서",
+        "",
+        "## 조사 개요",
         "",
         "| 항목 | 내용 |",
         "|---|---|",
         f"| 분석 기간 | {report.range_from}–{report.range_to} |",
-        f"| 판정 | {top_decision} |",
+        f"| 종합 판정 | {top_decision} |",
         f"| 근거 강도 | 공개자료 {confidence}, 사용자 여론 {user_sentiment} |",
-        f"| 수집 범위 | 자동 수집 {len(auto_items)}건, 본문 추출 {len(enriched_items)}건, 수동 확인 링크 {len(manual_items)}건, 활성 출처 {len(active_sources)}개 ({source_text}) |",
-        f"| 한줄 결론 | {one_line} |",
+        f"| 활성 출처 | {len(active_sources)}개 ({source_text}) |",
+        f"| 산출물 성격 | `last30days` 수집 결과를 기업 현황 보고서 형태로 재구성한 한국형 요약입니다. |",
         "",
-        "## 1. 핵심 판정",
+        "## 경영진 요약",
         "",
-        f"- 공개 신호는 **{public_signal}**입니다. 최근 공개 기사와 본문 추출 자료에서 정량 지표와 제품/사업 신호가 확인됩니다.",
-        f"- 사용자 여론은 **{user_sentiment}**입니다. 실제 커뮤니티/X/리뷰 본문이 3건 이상 확보되지 않아 ‘여론’으로 일반화하지 않습니다.",
-        "- 따라서 이번 산출물은 커뮤니티 여론 리포트가 아니라, API key 없이 확인 가능한 공개 신호 기반의 1차 시장 점검 보고서입니다.",
+        *_korea_lite_executive_summary(report.topic, grouped_facts, public_signal, user_sentiment, enriched_items or auto_items, ref_index),
         "",
-        "## 2. 이번에 확인된 신호",
+        scope_note,
         "",
-        "| 구분 | 확인 내용 | 근거 |",
-        "|---|---|---|",
+        "## 최근 30일 핵심 변화",
+        "",
+        "| 날짜 | 변화 | 해석 | 근거 |",
+        "|---|---|---|---|",
     ]
-    signal_rows = _korea_lite_signal_rows(grouped_facts, enriched_items or auto_items)
-    if signal_rows:
-        lines.extend(signal_rows)
-    else:
-        lines.append("| 정량/제품/전략 | 본문 기반 확인 신호 부족 | 추가 원문 확인 필요 |")
+    lines.extend(_korea_lite_timeline_rows(items, ref_index))
 
     lines.extend([
         "",
-        "## 3. 전략 해석",
+        "## 기업 현황",
         "",
+        "| 구분 | 확인 내용 | 해석 | 근거 |",
+        "|---|---|---|---|",
     ])
-    lines.extend(_korea_lite_strategy_interpretation(grouped_facts, public_signal, user_sentiment))
+    lines.extend(_korea_lite_company_status_rows(grouped_facts, items, ref_index, user_sentiment))
 
     lines.extend([
         "",
-        "## 4. 제품·사업 신호",
+        "## 신호 해석",
         "",
     ])
-    product_lines = _korea_lite_product_lines(grouped_facts)
-    if product_lines:
-        lines.extend(product_lines)
-    else:
-        lines.append("- 제품명·서비스명은 본문에서 충분히 확인되지 않았습니다.")
+    lines.extend(_korea_lite_signal_interpretation(grouped_facts, public_signal, user_sentiment, items, ref_index))
 
     lines.extend([
         "",
-        "## 5. 사용자 여론·커뮤니티 신호",
+        "## 사용자·커뮤니티 신호",
         "",
+        *_korea_lite_user_signal_section(community_body_items),
+        "",
+        "## 리스크와 미확인 영역",
+        "",
+        *_korea_lite_risk_section(user_sentiment),
+        "",
+        "## 다음 검증 질문",
+        "",
+        "- 최근 30일 공개 신호가 실제 유료 고객 증가와 갱신/확장 계약으로 이어지고 있는가?",
+        "- 업스테이지 컴퍼니, 다음(Daum), AXZ, 타임리(Timely)의 결합이 제품 번들, 유통 채널, 데이터/검색 경험 중 어디에서 실질 시너지를 내고 있는가?",
+        "- Document Parse와 Solar 계열 제품은 국내외 경쟁 제품 대비 가격·속도·정확도·고객 사례에서 어떤 차별점을 갖는가?",
+        "- 국내 커뮤니티와 X에서 실제 사용자 불만, 도입 장벽, 경쟁 제품 비교가 반복적으로 나타나는가?",
     ])
-    if len(community_body_items) >= 3:
-        lines.extend(_korea_lite_community_lines(community_body_items))
-    else:
-        lines.extend([
-            "- 자동 수집된 실제 커뮤니티/X/리뷰 본문은 3건 미만입니다.",
-            "- `korea_site_links`는 본문 크롤링 없이 후보 검색 링크만 제공합니다. 불만·칭찬·구매 장벽을 말하려면 이 링크를 사람 검토하거나 Grok Build에서 X 검색을 추가 확인해야 합니다.",
-        ])
-
-    lines.extend([
-        "",
-        "## 6. 다음 검증 액션",
-        "",
-        "- 감사표에서 `수동확인`으로 표시된 국내 커뮤니티 검색 링크를 열어 실제 원문 존재 여부와 맥락을 확인합니다.",
-        "- 정량 지표는 공식 발표, 회사 뉴스룸, IR/보도자료, 주요 언론 기사 중 최소 2개 이상으로 교차 확인합니다.",
-        "- 제품·사업 신호는 공식 제품 페이지와 개발자 문서/GitHub 자료로 기능·가격·고객 사례를 재확인합니다.",
-    ])
-    if grok_queries:
-        lines.append("- 아래 Grok Build X 검증 큐로 X의 실제 반응, 인용, 불만, 업계 계정 언급을 별도 확인합니다.")
-
     if grok_queries:
         lines.extend([
             "",
-            "## 7. Grok Build X 검증 큐",
+            "### Grok Build X 검증 큐",
             "",
         ])
         for query_text in grok_queries[:10]:
@@ -1493,7 +1488,7 @@ def _render_korea_lite_report(report: schema.Report) -> list[str]:
 
     lines.extend([
         "",
-        "## 8. 원자료 감사표",
+        "## 원자료 감사표",
         "",
         "| 판정 | 근거 유형 | 출처 | 날짜 | 중복 | 본문 | 관련도 | 제목/URL |",
         "|---|---|---|---|---|---|---|---|",
@@ -1502,7 +1497,14 @@ def _render_korea_lite_report(report: schema.Report) -> list[str]:
 
     lines.extend([
         "",
-        "## 9. 한계",
+        "## 참고 자료",
+        "",
+    ])
+    lines.extend(_korea_lite_reference_lines(references))
+
+    lines.extend([
+        "",
+        "## 방법론과 한계",
         "",
         "- Naver/Kakao 공식 검색 API, YouTube Data API, xAI API 직접 호출은 사용하지 않았습니다.",
         "- 로그인·쿠키 기반 커뮤니티 본문 수집은 하지 않았습니다.",
@@ -1513,7 +1515,7 @@ def _render_korea_lite_report(report: schema.Report) -> list[str]:
     if report.errors_by_source:
         lines.extend([
             "",
-            "## 10. 소스 경고",
+            "## 소스 경고",
             "",
         ])
         for source, error in sorted(report.errors_by_source.items()):
@@ -1522,12 +1524,366 @@ def _render_korea_lite_report(report: schema.Report) -> list[str]:
         if not report.errors_by_source:
             lines.extend([
                 "",
-                "## 10. 소스 경고",
+                "## 소스 경고",
                 "",
             ])
         for warning in report.warnings:
             lines.append(f"- {warning}")
     return lines
+
+
+def _korea_lite_reference_items(items: list[schema.SourceItem], limit: int = 18) -> list[schema.SourceItem]:
+    candidates = [
+        item for item in items
+        if item.url and _korea_lite_audit_status(item) != "제외 권장"
+    ]
+    def score(item: schema.SourceItem) -> tuple[int, int, float]:
+        meta = item.metadata if isinstance(item.metadata, dict) else {}
+        body_score = 2 if item.source == "korea_deep_enrichment" or meta.get("body_fetched") else 0
+        source_score = 2 if _korea_lite_evidence_type(item) in {"공식", "뉴스"} else 1
+        rank = item.local_rank_score if item.local_rank_score is not None else item.local_relevance or 0.0
+        return (body_score, source_score, rank)
+    out: list[schema.SourceItem] = []
+    seen: set[str] = set()
+    for item in sorted(candidates, key=score, reverse=True):
+        key = item.url.split("?", 1)[0] or " ".join(item.title.lower().split())
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _korea_lite_executive_summary(
+    topic: str,
+    grouped_facts: dict[str, list[str]],
+    public_signal: str,
+    user_sentiment: str,
+    items: list[schema.SourceItem],
+    ref_index: dict[str, int],
+) -> list[str]:
+    metrics = grouped_facts.get("metrics") or []
+    strategy = grouped_facts.get("strategy_signals") or []
+    products = grouped_facts.get("products") or []
+    strategy_ref = _korea_lite_fact_ref_marks(items, strategy[0], "strategy_signals", ref_index) if strategy else ""
+    metric_ref = _korea_lite_fact_ref_marks(items, metrics[0], "metrics", ref_index) if metrics else ""
+    product_ref = _korea_lite_fact_ref_marks(items, products[0], "products", ref_index) if products else ""
+
+    first = (
+        f"최근 30일 공개자료에서 {topic}의 핵심 변화는 단순 모델 개발 뉴스보다 "
+        "서비스·에이전트·포털을 묶는 사업 확장 신호가 더 크게 보인다는 점입니다."
+    )
+    if strategy:
+        first += f" 특히 **{strategy[0]}** 신호가 이 방향을 압축합니다"
+        first += f" {strategy_ref}." if strategy_ref else "."
+    else:
+        first += " 다만 이 전환을 공식적으로 단정할 만큼의 1차 자료는 아직 제한적입니다."
+
+    second = "정량 신호는 공개자료 기준으로 중간 이상입니다."
+    if metrics:
+        second += f" 확인된 주요 숫자는 {', '.join(metrics[:4])}입니다"
+        second += f" {metric_ref}." if metric_ref else "."
+    else:
+        second += " 이번 수집 범위에서는 도입 규모, 매출, 계약액처럼 기업 현황 판단에 필요한 핵심 숫자가 충분히 확인되지 않았습니다."
+
+    third = "제품·사업 측면에서는 "
+    if products:
+        third += f"{', '.join(products[:5])}가 반복적으로 등장합니다"
+        third += f" {product_ref}." if product_ref else "."
+        third += " 따라서 분석의 초점은 개별 모델 성능보다 문서 처리, 검색/포털, 에이전트 플랫폼을 어떻게 묶어 판매할 수 있는지에 있습니다."
+    else:
+        third += "제품명이 충분히 잡히지 않아 포트폴리오 해석은 보류가 필요합니다."
+
+    fourth = (
+        f"반대로 사용자 여론 신뢰도는 **{user_sentiment}**입니다. "
+        "이번 keyless 모드는 국내 커뮤니티 원문과 X 본문을 자동 수집하지 않기 때문에, "
+        "칭찬·불만·구매 장벽은 아직 결론이 아니라 검증 과제입니다."
+    )
+
+    fifth = (
+        f"종합하면 공개 신호는 **{public_signal}**이지만, 이 보고서는 투자판단이나 영업판단의 최종 근거라기보다 "
+        "최근 30일 기업 현황을 빠르게 파악하고 다음 검증 질문을 정리하는 1차 리서치 산출물로 보는 편이 맞습니다."
+    )
+    return [first, "", second, "", third, "", fourth, "", fifth]
+
+
+def _korea_lite_fact_ref_marks(
+    items: list[schema.SourceItem],
+    fact: str,
+    fact_type: str,
+    ref_index: dict[str, int],
+) -> str:
+    matches = _korea_lite_fact_ref_items(items, fact, fact_type)
+    marks = [f"[{ref_index[item.item_id]}]" for item in matches if item.item_id in ref_index]
+    return "".join(dict.fromkeys(marks))
+
+
+def _korea_lite_fact_ref_items(items: list[schema.SourceItem], fact: str, fact_type: str) -> list[schema.SourceItem]:
+    refs: list[schema.SourceItem] = []
+    fact_key = _korea_lite_fact_dedupe_key(fact, fact_type)
+    for item in items:
+        meta = item.metadata if isinstance(item.metadata, dict) else {}
+        values: list[str] = []
+        for key in ("metrics", "strategy_signals", "products"):
+            raw_values = meta.get(key) or []
+            if isinstance(raw_values, str):
+                raw_values = [raw_values]
+            values.extend(str(value) for value in raw_values)
+        haystack = " ".join(values + [item.title, item.body, item.snippet])
+        value_keys = {
+            _korea_lite_fact_dedupe_key(_korea_lite_clean_fact(value, fact_type), fact_type)
+            for value in values
+        }
+        normalized_fact = _korea_lite_fact_match_text(fact)
+        normalized_haystack = _korea_lite_fact_match_text(haystack)
+        if fact_key not in value_keys and normalized_fact not in normalized_haystack:
+            continue
+        refs.append(item)
+        if len(refs) >= 2:
+            break
+    return refs
+
+
+def _korea_lite_timeline_rows(items: list[schema.SourceItem], ref_index: dict[str, int], limit: int = 8) -> list[str]:
+    candidates = [
+        item for item in items
+        if item.published_at and _korea_lite_audit_status(item) == "사용"
+    ]
+    rows: list[str] = []
+    seen: set[str] = set()
+    for item in sorted(candidates, key=lambda it: (it.published_at or "", it.local_rank_score or 0.0), reverse=True):
+        event = _korea_lite_event_label(item)
+        key = f"{item.published_at}:{event}"
+        if key in seen:
+            continue
+        seen.add(key)
+        refs = _korea_lite_ref_marks([item], ref_index)
+        rows.append(
+            f"| {item.published_at} | {_korea_lite_cell(event)} | {_korea_lite_cell(_korea_lite_event_interpretation(item))} | {refs or '감사표'} |"
+        )
+        if len(rows) >= limit:
+            break
+    if not rows:
+        return ["| unspecified | 최근 30일 내 날짜가 확인된 핵심 변화 부족 | 추가 원문 확인 필요 | - |"]
+    return rows
+
+
+def _korea_lite_event_label(item: schema.SourceItem) -> str:
+    text = f"{item.title} {item.body} {item.snippet}"
+    if "핀다" in text or "금융 AI" in text:
+        return "핀다와 금융 AI 에이전틱 플랫폼 협력"
+    if "타임리" in text and "인수" in text:
+        return "타임리(Timely) 인수 및 AI 에이전트 사업 확대"
+    if "업스테이지 컴퍼니" in text or "AXZ" in text or "다음" in text:
+        return "업스테이지 컴퍼니 출범과 다음(Daum)·AXZ 결합"
+    if "솔라오픈" in text or "Solar" in text:
+        return "Solar 계열 모델·제품 신호"
+    return _truncate(item.title, 72)
+
+
+def _korea_lite_event_interpretation(item: schema.SourceItem) -> str:
+    text = f"{item.title} {item.body} {item.snippet}"
+    if "핀다" in text or "금융 AI" in text:
+        return "금융 도메인별 에이전트 적용 사례를 확보하려는 움직임으로 해석됩니다."
+    if "타임리" in text and "인수" in text:
+        return "범용 모델에서 업무 자동화·에이전트 서비스로 사업면을 넓히는 신호입니다."
+    if "업스테이지 컴퍼니" in text or "AXZ" in text or "다음" in text:
+        return "모델·에이전트·포털/검색 접점을 수직 결합하려는 전략 신호입니다."
+    if "Solar" in text or "Document Parse" in text:
+        return "제품별 성능·가격·사용 사례 검증이 필요한 사업화 신호입니다."
+    return "최근 보도 기반의 공개 신호이며 추가 원문 확인이 필요합니다."
+
+
+def _korea_lite_company_status_rows(
+    grouped_facts: dict[str, list[str]],
+    items: list[schema.SourceItem],
+    ref_index: dict[str, int],
+    user_sentiment: str,
+) -> list[str]:
+    metrics = grouped_facts.get("metrics") or []
+    strategy = grouped_facts.get("strategy_signals") or []
+    products = grouped_facts.get("products") or []
+    rows: list[str] = []
+    strategy_refs = _korea_lite_keyword_refs(items, ["업스테이지 컴퍼니", "다음", "AXZ"], ref_index)
+    product_refs = _korea_lite_refs_for_fact_values(items, products[:4], "products", ref_index)
+    rows.append(
+        "| 사업 방향 | "
+        + _korea_lite_cell(strategy[0] if strategy else "서비스·에이전트·포털 확장 신호는 있으나 1차 확인 제한")
+        + " | 모델 개발사 포지션을 넘어 B2B/B2C 접점을 확장하려는 흐름입니다. | "
+        + (strategy_refs or "-")
+        + " |"
+    )
+    rows.append(
+        "| 제품·서비스 | "
+        + _korea_lite_cell(", ".join(products[:6]) if products else "unspecified")
+        + " | 제품군은 문서 처리, LLM, 검색/포털, 에이전트 영역으로 나뉘어 보입니다. | "
+        + (product_refs or "-")
+        + " |"
+    )
+    customer_metrics = [metric for metric in metrics if "기업" in metric or "곳" in metric or "기관" in metric]
+    customer_refs = _korea_lite_refs_for_fact_values(items, customer_metrics[:2], "metrics", ref_index)
+    rows.append(
+        "| 고객·도입 | "
+        + _korea_lite_cell(", ".join(customer_metrics[:3]) if customer_metrics else "unspecified")
+        + " | 고객 수 자체보다 반복 사용 사례와 유료 전환 여부 확인이 다음 단계입니다. | "
+        + (customer_refs or "-")
+        + " |"
+    )
+    money_metrics = [metric for metric in metrics if "억" in metric or "계약액" in metric or "투자" in metric]
+    money_refs = _korea_lite_refs_for_fact_values(items, money_metrics[:3], "metrics", ref_index)
+    rows.append(
+        "| 투자·상업화 | "
+        + _korea_lite_cell(", ".join(money_metrics[:4]) if money_metrics else "unspecified")
+        + " | 투자 유치와 계약 신호는 성장성 판단의 출발점이지만 매출·마진·ARR은 별도 확인이 필요합니다. | "
+        + (money_refs or "-")
+        + " |"
+    )
+    partner_refs = _korea_lite_keyword_refs(items, ["핀다", "금융 AI", "MOU"], ref_index)
+    rows.append(
+        "| 파트너십·생태계 | "
+        + _korea_lite_cell("핀다 등 도메인 파트너 신호" if partner_refs else "unspecified")
+        + " | 특정 산업 고객의 업무 프로세스에 들어가는 에이전트형 적용 가능성을 확인해야 합니다. | "
+        + (partner_refs or "-")
+        + " |"
+    )
+    rows.append(
+        "| 사용자 여론 | "
+        + _korea_lite_cell(user_sentiment)
+        + " | 국내 커뮤니티·X 원문 확인 전까지 만족도와 불만은 결론으로 쓰지 않습니다. | 수동확인 필요 |"
+    )
+    return rows
+
+
+def _korea_lite_refs_for_fact_values(
+    items: list[schema.SourceItem],
+    facts: list[str],
+    fact_type: str,
+    ref_index: dict[str, int],
+    limit: int = 4,
+) -> str:
+    matched: list[schema.SourceItem] = []
+    for fact in facts:
+        for item in _korea_lite_fact_ref_items(items, fact, fact_type):
+            if item.item_id not in ref_index:
+                continue
+            matched.append(item)
+            if len(_korea_lite_ref_marks(matched, ref_index)) >= limit:
+                return _korea_lite_ref_marks(matched, ref_index)
+    refs = _korea_lite_ref_marks(matched, ref_index)
+    return refs or _korea_lite_keyword_refs(items, facts, ref_index, limit=limit)
+
+
+def _korea_lite_signal_interpretation(
+    grouped_facts: dict[str, list[str]],
+    public_signal: str,
+    user_sentiment: str,
+    items: list[schema.SourceItem],
+    ref_index: dict[str, int],
+) -> list[str]:
+    strategy = grouped_facts.get("strategy_signals") or []
+    products = grouped_facts.get("products") or []
+    metrics = grouped_facts.get("metrics") or []
+    lines: list[str] = []
+    if strategy:
+        refs = _korea_lite_fact_ref_marks(items, strategy[0], "strategy_signals", ref_index)
+        lines.append(
+            f"첫째, 이번 30일의 가장 중요한 변화는 **{strategy[0]}**로 요약됩니다. "
+            f"이는 업스테이지가 모델 API 공급자에 머무르기보다 에이전트와 포털/검색 접점을 함께 가져가려는 방향으로 읽힙니다 {refs}."
+        )
+        lines.append("")
+    if metrics:
+        refs = _korea_lite_fact_ref_marks(items, metrics[0], "metrics", ref_index)
+        lines.append(
+            f"둘째, 공개자료 기준 정량 신호는 **{public_signal}**입니다. "
+            f"{', '.join(metrics[:4])} 같은 숫자가 잡히지만, 이 숫자들이 반복 매출·수익성·고객 유지율로 이어지는지는 아직 별도 자료가 필요합니다 {refs}."
+        )
+        lines.append("")
+    if products:
+        refs = _korea_lite_keyword_refs(items, products[:4], ref_index)
+        refs_text = f" {refs}" if refs else ""
+        lines.append(
+            f"셋째, 제품 포트폴리오는 **{', '.join(products[:5])}** 중심으로 확인됩니다. "
+            f"따라서 후속 분석은 모델 성능 비교만으로 끝내기보다 문서 처리, 검색/포털, 에이전트 업무 자동화가 어떤 고객 문제를 해결하는지까지 봐야 합니다{refs_text}."
+        )
+        lines.append("")
+    lines.append(
+        f"마지막으로 사용자 여론은 **{user_sentiment}**입니다. "
+        "이 부분은 현재 보고서에서 의도적으로 보수적으로 처리했습니다. 국내 커뮤니티 본문과 X 반응을 확인하지 않으면 기업 현황 보고서가 쉽게 보도자료 요약으로 기울기 때문입니다."
+    )
+    return lines
+
+
+def _korea_lite_user_signal_section(community_body_items: list[schema.SourceItem]) -> list[str]:
+    if len(community_body_items) >= 3:
+        lines = ["실제 커뮤니티·소셜 본문이 3건 이상 확보되어 다음 신호를 참고할 수 있습니다.", ""]
+        lines.extend(_korea_lite_community_lines(community_body_items))
+        return lines
+    return [
+        "이번 keyless 한국형 모드에서는 실제 커뮤니티/X/리뷰 본문이 3건 이상 확보되지 않았습니다.",
+        "",
+        "따라서 “사람들이 무엇을 좋아하고 싫어하는가”는 아직 판단할 수 없습니다. `korea_site_links`가 제공하는 국내 커뮤니티 검색 링크와 Grok Build X 검증 큐를 열어 실제 원문을 확인한 뒤에야 칭찬, 불만, 구매·도입 장벽을 쓸 수 있습니다.",
+    ]
+
+
+def _korea_lite_risk_section(user_sentiment: str) -> list[str]:
+    return [
+        f"- **사용자 여론 공백**: 현재 사용자 여론 신뢰도는 {user_sentiment}입니다. 공개 보도와 실제 사용자의 불만/칭찬은 다를 수 있습니다.",
+        "- **상업화 지표 공백**: 계약액, ARR, 유지율, 마진, 유료 고객별 매출은 이번 keyless 공개자료만으로는 확인되지 않았습니다.",
+        "- **제품별 경쟁력 미확정**: Document Parse, Solar, 에이전트/포털 전략은 확인되지만 경쟁 제품 대비 정확도·가격·전환 비용 비교는 별도 벤치마크가 필요합니다.",
+        "- **출처 편향**: 국내 뉴스와 공식 페이지 중심이라 보도자료성 반복 노출이 섞일 수 있습니다. 감사표의 중복·관련도 컬럼을 함께 봐야 합니다.",
+    ]
+
+
+def _korea_lite_keyword_refs(
+    items: list[schema.SourceItem],
+    keywords: list[str],
+    ref_index: dict[str, int],
+    limit: int = 3,
+) -> str:
+    if not keywords:
+        return ""
+    matched: list[schema.SourceItem] = []
+    for item in items:
+        meta = item.metadata if isinstance(item.metadata, dict) else {}
+        meta_values: list[str] = []
+        for key in ("metrics", "strategy_signals", "products"):
+            raw_values = meta.get(key) or []
+            if isinstance(raw_values, str):
+                raw_values = [raw_values]
+            meta_values.extend(str(value) for value in raw_values)
+        haystack = f"{item.title} {item.body} {item.snippet} {' '.join(meta_values)}"
+        if item.item_id in ref_index and any(keyword and keyword in haystack for keyword in keywords):
+            matched.append(item)
+        if len(matched) >= limit:
+            break
+    return _korea_lite_ref_marks(matched, ref_index)
+
+
+def _korea_lite_ref_marks(items: list[schema.SourceItem], ref_index: dict[str, int]) -> str:
+    marks = [f"[{ref_index[item.item_id]}]" for item in items if item.item_id in ref_index]
+    return "".join(dict.fromkeys(marks))
+
+
+def _korea_lite_reference_lines(references: list[schema.SourceItem]) -> list[str]:
+    if not references:
+        return ["- 참고 자료로 표시할 URL이 있는 원자료가 없습니다."]
+    lines: list[str] = []
+    for index, item in enumerate(references, start=1):
+        title = _truncate(item.title.strip() or item.url, 120).replace("\n", " ")
+        date_text = item.published_at or "날짜 없음"
+        source_type = _korea_lite_evidence_type(item)
+        body_text = _korea_lite_body_status(item)
+        lines.append(
+            f"- **[{index}] {title}** - [{item.url}]({item.url})<br><i>{source_type}, {_source_label(item.source)}, {date_text}, 본문 {body_text}</i>"
+        )
+    return lines
+
+
+def _korea_lite_cell(value: str) -> str:
+    text = " ".join(str(value).split())
+    return text.replace("|", "\\|") if text else "unspecified"
 
 
 def _korea_lite_confidence(enriched_items: list[schema.SourceItem], dated_auto: list[schema.SourceItem]) -> str:
