@@ -24,6 +24,9 @@ SOURCE_QUALITY = {
     "instagram": 0.58,
     "tiktok": 0.58,
     "jobs": 0.72,
+    "google_news_rss_kr": 0.78,
+    "gdelt_kr": 0.74,
+    "korea_site_links": 0.35,
 }
 
 

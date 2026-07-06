@@ -10,11 +10,16 @@ from . import http, providers, query, schema
 
 # Hebrew Unicode block: U+0590–U+05FF
 _HEBREW_RE = re.compile(r'[\u0590-\u05FF]')
+_HANGUL_RE = re.compile(r'[\uac00-\ud7af]')
 
 
 def detect_language(text: str) -> str | None:
-    """Return 'he' if the text contains Hebrew characters, else None."""
-    return 'he' if _HEBREW_RE.search(text) else None
+    """Return a coarse language code for special routing, else None."""
+    if _HEBREW_RE.search(text):
+        return 'he'
+    if _HANGUL_RE.search(text):
+        return 'ko'
+    return None
 
 ALLOWED_INTENTS = {
     "factual",
@@ -28,24 +33,24 @@ ALLOWED_INTENTS = {
 }
 ALLOWED_CLUSTER_MODES = {"none", "story", "workflow", "market", "debate"}
 QUICK_SOURCE_PRIORITY = {
-    "factual": ["hackernews", "reddit", "x", "xquik", "youtube"],
-    "product": ["jobs", "youtube", "reddit", "x", "xquik", "tiktok"],
-    "concept": ["hackernews", "reddit", "x", "xquik", "youtube"],
-    "opinion": ["reddit", "x", "xquik", "youtube", "hackernews"],
-    "how_to": ["youtube", "reddit", "x", "xquik", "hackernews"],
-    "comparison": ["reddit", "x", "xquik", "hackernews", "youtube"],
-    "breaking_news": ["x", "xquik", "reddit", "hackernews", "youtube", "polymarket"],
-    "prediction": ["polymarket", "x", "xquik", "hackernews", "reddit", "youtube"],
+    "factual": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x", "xquik"],
+    "product": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "jobs", "reddit", "x", "xquik", "tiktok"],
+    "concept": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x", "xquik"],
+    "opinion": ["google_news_rss_kr", "gdelt_kr", "youtube", "korea_site_links", "reddit", "x", "xquik", "hackernews"],
+    "how_to": ["youtube", "google_news_rss_kr", "gdelt_kr", "github", "reddit", "x", "xquik", "hackernews"],
+    "comparison": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "reddit", "x", "xquik", "hackernews"],
+    "breaking_news": ["google_news_rss_kr", "gdelt_kr", "youtube", "korea_site_links", "x", "xquik", "reddit", "hackernews", "polymarket"],
+    "prediction": ["google_news_rss_kr", "gdelt_kr", "youtube", "polymarket", "x", "xquik", "hackernews", "reddit"],
 }
 SOURCE_PRIORITY = {
-    "factual": ["hackernews", "reddit", "x", "youtube"],
-    "product": ["jobs", "youtube", "reddit", "x", "tiktok", "hackernews"],
-    "concept": ["hackernews", "reddit", "x", "youtube"],
-    "opinion": ["reddit", "x", "stocktwits", "youtube", "hackernews"],
-    "how_to": ["youtube", "reddit", "x", "hackernews"],
-    "comparison": ["reddit", "x", "hackernews", "youtube"],
-    "breaking_news": ["x", "stocktwits", "reddit", "hackernews", "youtube", "polymarket"],
-    "prediction": ["polymarket", "stocktwits", "x", "hackernews", "reddit", "youtube"],
+    "factual": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x"],
+    "product": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "jobs", "reddit", "x", "tiktok", "hackernews"],
+    "concept": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x"],
+    "opinion": ["google_news_rss_kr", "gdelt_kr", "youtube", "korea_site_links", "reddit", "x", "stocktwits", "hackernews"],
+    "how_to": ["youtube", "google_news_rss_kr", "gdelt_kr", "github", "reddit", "x", "hackernews"],
+    "comparison": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "reddit", "x", "hackernews"],
+    "breaking_news": ["google_news_rss_kr", "gdelt_kr", "youtube", "korea_site_links", "x", "stocktwits", "reddit", "hackernews", "polymarket"],
+    "prediction": ["google_news_rss_kr", "gdelt_kr", "youtube", "polymarket", "stocktwits", "x", "hackernews", "reddit"],
 }
 SOURCE_LIMITS = {
     "quick": {
@@ -87,6 +92,9 @@ SOURCE_CAPABILITIES = {
     "grounding": {"web", "reference", "link"},
     "perplexity": {"web", "reference", "analysis"},
     "jobs": {"jobs", "company_signal", "link"},
+    "google_news_rss_kr": {"web", "reference", "link", "news"},
+    "gdelt_kr": {"web", "reference", "link", "news"},
+    "korea_site_links": {"link", "manual_check", "social"},
 }
 DEFAULT_INTENT_CAPABILITIES = {
     "comparison": {"discussion", "video", "web", "reference", "social", "link", "market"},
@@ -397,14 +405,21 @@ def _fallback_plan(
     note: str = "fallback-plan",
 ) -> schema.QueryPlan:
     intent = _infer_intent(topic)
+    language = detect_language(topic)
     # Hebrew-language topics: elevate web search (grounding) to the front of
     # the source list since Reddit/HN/GitHub are English-dominant platforms.
     # Grounding covers Ynet, Walla, Mako, N12 etc. if a web search key is set.
-    if detect_language(topic) == 'he' and 'grounding' in available_sources:
+    if language == 'he' and 'grounding' in available_sources:
         ordered = ['grounding'] + [s for s in available_sources if s != 'grounding']
         available_sources = ordered
         if requested_sources:
             requested_sources = ['grounding'] + [s for s in requested_sources if s != 'grounding']
+    if language == 'ko':
+        front = [s for s in ("google_news_rss_kr", "gdelt_kr", "youtube", "github", "korea_site_links") if s in available_sources]
+        available_sources = front + [s for s in available_sources if s not in front]
+        if requested_sources:
+            requested_front = [s for s in front if s in requested_sources]
+            requested_sources = requested_front + [s for s in requested_sources if s not in requested_front]
     allowed_sources = requested_sources or available_sources
     source_weights = _default_source_weights(intent, allowed_sources)
     core = query.extract_core_subject(topic, max_words=6, strip_suffixes=True)
@@ -558,6 +573,13 @@ def _default_source_weights(intent: str, sources: list[str]) -> dict[str, float]
         for source, bonus in {"jobs": 0.8, "youtube": 0.5}.items():
             if source in base:
                 base[source] += bonus
+    for source, bonus in {
+        "google_news_rss_kr": 1.2,
+        "gdelt_kr": 0.9,
+        "korea_site_links": 0.2,
+    }.items():
+        if source in base:
+            base[source] += bonus
     return base
 
 

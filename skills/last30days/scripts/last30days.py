@@ -112,7 +112,44 @@ def resolve_requested_sources(args_search: str | None, config: dict) -> list[str
     default_search = (config.get("LAST30DAYS_DEFAULT_SEARCH") or "").strip()
     if default_search:
         return parse_search_flag(default_search, flag_name="LAST30DAYS_DEFAULT_SEARCH")
+    if str(config.get("LAST30DAYS_PRESET") or "").strip().lower() == "korea-lite":
+        sources = [
+            "google_news_rss_kr",
+            "gdelt_kr",
+            "korea_site_links",
+            "youtube",
+            "github",
+            "grounding",
+        ]
+        if str(config.get("_korea_community") or "links").lower() == "off":
+            sources = [source for source in sources if source != "korea_site_links"]
+        return sources
     return None
+
+
+def apply_preset_config(args: argparse.Namespace, config: dict) -> None:
+    raw_preset = args.preset if args.preset is not None else config.get("LAST30DAYS_PRESET")
+    preset = str(raw_preset or "").strip().lower()
+    if preset == "global":
+        preset = ""
+    if preset and preset != "korea-lite":
+        raise SystemExit(f"Unsupported --preset/LAST30DAYS_PRESET: {raw_preset}")
+    if not preset:
+        config.pop("LAST30DAYS_PRESET", None)
+        config.pop("_korea_community", None)
+        return
+
+    config["LAST30DAYS_PRESET"] = preset
+
+    raw_community = (
+        args.korea_community
+        if args.korea_community is not None
+        else config.get("LAST30DAYS_KOREA_COMMUNITY")
+    )
+    korea_community = str(raw_community or "links").strip().lower()
+    if korea_community not in {"off", "links"}:
+        raise SystemExit(f"Unsupported --korea-community/LAST30DAYS_KOREA_COMMUNITY: {raw_community}")
+    config["_korea_community"] = korea_community
 
 
 def slugify(value: str) -> str:
@@ -327,6 +364,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("topic", nargs="*", help="Research topic")
     parser.add_argument("--emit", default="compact", choices=["compact", "json", "context", "md", "html", "brief"])
     parser.add_argument("--search", help="Comma-separated source list")
+    parser.add_argument(
+        "--preset",
+        choices=["global", "korea-lite"],
+        help="Research preset. korea-lite uses keyless Korean news/link sources.",
+    )
+    parser.add_argument(
+        "--korea-community",
+        choices=["off", "links"],
+        help="For --preset=korea-lite, include manual Korean community search links (default: links).",
+    )
     parser.add_argument("--quick", action="store_true", help="Lower-latency retrieval profile")
     parser.add_argument("--deep", action="store_true", help="Higher-recall retrieval profile")
     parser.add_argument("--debug", action="store_true", help="Enable HTTP debug logging")
@@ -604,7 +651,9 @@ def resolve_competitors_args(args: argparse.Namespace) -> tuple[bool, int, list[
     return True, count, []
 
 
-def _missing_sources_for_promo(diag: dict[str, object]) -> str | None:
+def _missing_sources_for_promo(diag: dict[str, object], *, preset: str | None = None) -> str | None:
+    if preset == "korea-lite":
+        return None
     available = set(diag.get("available_sources") or [])
     missing = []
     if "reddit" not in available:
@@ -646,7 +695,7 @@ def _show_runtime_ui(
         source_counts=counts,
         display_sources=display_sources,
     )
-    promo = _missing_sources_for_promo(diag)
+    promo = _missing_sources_for_promo(diag, preset=report.artifacts.get("preset"))
     # The `web` promo nudges users to set BRAVE_API_KEY / SERPER_API_KEY, which
     # is wrong advice when a hosting reasoning model (Claude Code, Codex,
     # Hermes, Gemini) is driving — those already have WebSearch and can
@@ -975,6 +1024,7 @@ def main() -> int:
     original_topic = topic
     _validate_extra_argv(parser, topic, extra_argv)
     config = env.get_config(policy=_config_policy_for_args(args, topic, extra_argv))
+    apply_preset_config(args, config)
     _propagate_config_to_environ(config)
 
     # Env-var fallback for --save-dir, mirroring the LAST30DAYS_STORE pattern below.
@@ -1497,7 +1547,7 @@ def main() -> int:
 
     # Show quality nudge if applicable. Explicit hiring-signal runs are
     # intentionally jobs-focused, so generic source setup advice is noise.
-    if not args.hiring_signals:
+    if not args.hiring_signals and config.get("LAST30DAYS_PRESET") != "korea-lite":
         try:
             from lib import quality_nudge
             from lib import youtube_yt as _youtube_yt

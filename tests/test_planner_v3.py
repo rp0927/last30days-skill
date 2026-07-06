@@ -35,6 +35,39 @@ class PlannerV3Tests(unittest.TestCase):
         self.assertIn("youtube", plan.source_weights)
         self.assertEqual("evergreen_ok", plan.freshness_mode)
 
+    def test_detect_language_recognizes_korean(self):
+        self.assertEqual("ko", planner.detect_language("업스테이지 Upstage AI"))
+
+    def test_korean_fallback_prioritizes_korea_lite_sources(self):
+        plan = planner.plan_query(
+            topic="업스테이지 Upstage AI",
+            available_sources=[
+                "reddit",
+                "hackernews",
+                "polymarket",
+                "google_news_rss_kr",
+                "gdelt_kr",
+                "korea_site_links",
+                "youtube",
+                "github",
+            ],
+            requested_sources=[
+                "google_news_rss_kr",
+                "gdelt_kr",
+                "korea_site_links",
+                "youtube",
+                "github",
+            ],
+            depth="quick",
+            provider=None,
+            model=None,
+        )
+        sources = plan.subqueries[0].sources
+        self.assertIn("google_news_rss_kr", sources)
+        self.assertIn("gdelt_kr", sources)
+        self.assertNotIn("polymarket", sources)
+        self.assertNotIn("hackernews", sources)
+
     def test_comparison_uses_deterministic_plan_and_preserves_entities(self):
         plan = planner.plan_query(
             topic="openclaw vs nanoclaw vs ironclaw",

@@ -20,12 +20,15 @@ from . import (
     digg,
     entity_extract,
     env,
+    gdelt_doc,
     github,
+    google_news_rss_kr,
     grounding,
     hackernews,
     hiring_signals,
     instagram,
     jobs,
+    korea_site_links,
     linkedin,
     normalize,
     permission_preflight,
@@ -111,7 +114,13 @@ MOCK_AVAILABLE_SOURCES = [
     "trustpilot",
     "jobs",
     "linkedin",
+    "google_news_rss_kr",
+    "gdelt_kr",
+    "korea_site_links",
 ]
+
+
+KOREA_LITE_SOURCES = ["google_news_rss_kr", "gdelt_kr", "korea_site_links"]
 
 
 def normalize_requested_sources(sources: list[str] | None) -> list[str] | None:
@@ -140,6 +149,8 @@ def available_sources(
     callers keep the default live semantics.
     """
     available: list[str] = []
+    requested_set = set(requested_sources or [])
+    korea_lite_enabled = str(config.get("LAST30DAYS_PRESET") or "").lower() == "korea-lite"
     # reddit_public needs no API key - always available
     available.append("reddit")
     if config.get("SCRAPECREATORS_API_KEY"):
@@ -215,6 +226,10 @@ def available_sources(
         available.append("trustpilot")
     if requested_sources and "xiaohongshu" in requested_sources and env.is_xiaohongshu_available(config):
         available.append("xiaohongshu")
+    if korea_lite_enabled or requested_set & set(KOREA_LITE_SOURCES):
+        available.extend(["google_news_rss_kr", "gdelt_kr"])
+        if str(config.get("_korea_community") or "links").lower() != "off":
+            available.append("korea_site_links")
     # Threads: opt-in via INCLUDE_SOURCES (same pattern as perplexity/linkedin).
     # Was auto-on with the key; gated so the onboarding "Everything" tier is a
     # real choice vs the "Recommended" (TikTok/Instagram) tier.
@@ -364,6 +379,17 @@ def run(
     internal_subrun: bool = False,
 ) -> schema.Report:
     settings = DEPTH_SETTINGS[depth]
+    if not requested_sources and str(config.get("LAST30DAYS_PRESET") or "").lower() == "korea-lite":
+        requested_sources = [
+            "google_news_rss_kr",
+            "gdelt_kr",
+            "korea_site_links",
+            "youtube",
+            "github",
+            "grounding",
+        ]
+        if str(config.get("_korea_community") or "links").lower() == "off":
+            requested_sources = [source for source in requested_sources if source != "korea_site_links"]
     requested_sources = normalize_requested_sources(requested_sources)
     from_date, to_date = dates.get_date_range(lookback_days, as_of_date=as_of_date)
 
@@ -387,7 +413,8 @@ def run(
         available = [s for s in available if s != "grounding"]
     elif web_backend in ("brave", "exa", "serper", "parallel", "keyless") and "grounding" not in available:
         available.append("grounding")
-    if (hiring_signals_mode or _company_topic_likely(topic)) and "jobs" not in available:
+    korea_lite_enabled = str(config.get("LAST30DAYS_PRESET") or "").lower() == "korea-lite"
+    if (hiring_signals_mode or (not korea_lite_enabled and _company_topic_likely(topic))) and "jobs" not in available:
         available.append("jobs")
     if hiring_signals_mode:
         config = dict(config)
@@ -459,6 +486,10 @@ def run(
         print("[Planner]   (no subqueries in plan)", file=sys.stderr)
 
     bundle = schema.RetrievalBundle(artifacts={"grounding": []})
+    if config.get("LAST30DAYS_PRESET"):
+        bundle.artifacts["preset"] = config.get("LAST30DAYS_PRESET")
+    if config.get("_korea_community"):
+        bundle.artifacts["korea_community"] = config.get("_korea_community")
     # Expose plan_source to the renderer so render_compact can emit the
     # DEGRADED RUN banner when a named-entity topic was invoked bare
     # (source=deterministic AND no pre-research flags). LAW 7 backstop.
@@ -1314,6 +1345,15 @@ def _retrieve_stream(
     if source == "grounding":
         return grounding.web_search(
             subquery.search_query, date_range, config, backend=web_backend)
+    if source == "google_news_rss_kr":
+        return google_news_rss_kr.search_google_news_rss_kr(
+            subquery.search_query, from_date, to_date, depth=depth)
+    if source == "gdelt_kr":
+        return gdelt_doc.search_gdelt_doc(
+            subquery.search_query, from_date, to_date, depth=depth)
+    if source == "korea_site_links":
+        return korea_site_links.search_korea_site_links(
+            subquery.search_query, from_date, to_date, depth=depth)
     if source == "jobs":
         return jobs.search_jobs(
             raw_topic or topic or subquery.search_query,
@@ -1664,6 +1704,48 @@ def _mock_stream_results(source: str, subquery: schema.SubQuery) -> tuple[list[d
                 "date": dates.get_date_range(7)[0],
                 "relevance": 0.88,
                 "why_relevant": "Brave web search",
+            }
+        ],
+        "google_news_rss_kr": [
+            {
+                "id": "GNR1",
+                "title": f"{subquery.search_query} Korean news result",
+                "url": "https://news.google.com/rss/articles/mock",
+                "source_domain": "example.co.kr",
+                "snippet": f"Recent Korean news coverage about {subquery.search_query}.",
+                "date": dates.get_date_range(3)[0],
+                "date_confidence": "high",
+                "relevance": 0.78,
+                "why_relevant": "Mock Google News RSS Korea result",
+                "metadata": {"locale": "ko-KR", "source_name": "Example Korea"},
+            }
+        ],
+        "gdelt_kr": [
+            {
+                "id": "GD1",
+                "title": f"{subquery.search_query} GDELT article",
+                "url": "https://example.co.kr/gdelt-article",
+                "source_domain": "example.co.kr",
+                "snippet": f"GDELT article-list hit about {subquery.search_query}.",
+                "date": dates.get_date_range(5)[0],
+                "date_confidence": "high",
+                "relevance": 0.74,
+                "why_relevant": "Mock GDELT result",
+                "metadata": {"source_country": "South Korea", "language": "Korean"},
+            }
+        ],
+        "korea_site_links": [
+            {
+                "id": "KSL1",
+                "title": f"FMKorea manual community check: {subquery.search_query}",
+                "url": "https://www.google.com/search?q=site%3Afmkorea.com+mock",
+                "source_domain": "fmkorea.com",
+                "snippet": f"Manual verification link for {subquery.search_query}.",
+                "date": None,
+                "date_confidence": "low",
+                "relevance": 0.35,
+                "why_relevant": "Mock Korean community search link",
+                "metadata": {"manual_only": True, "community_name": "FMKorea"},
             }
         ],
         "digg": [

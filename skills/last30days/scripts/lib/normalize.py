@@ -55,6 +55,9 @@ def normalize_source_items(
         "techmeme": _normalize_techmeme,
         "trustpilot": _normalize_trustpilot,
         "grounding": _normalize_grounding,
+        "google_news_rss_kr": _normalize_grounding,
+        "gdelt_kr": _normalize_grounding,
+        "korea_site_links": _normalize_grounding,
         "xiaohongshu": _normalize_grounding,
         "github": _normalize_github,
         "perplexity": _normalize_grounding,
@@ -72,7 +75,7 @@ def normalize_source_items(
         # Simulation" miss: 26 open roles filtered to 3 by a 30-day window).
         # Keep the full board; recency is annotated, not used to drop.
         return normalized
-    require_date = source == "grounding"
+    require_date = source in {"grounding", "google_news_rss_kr", "gdelt_kr"}
     filtered = filter_by_date_range(normalized, from_date, to_date, require_date=require_date)
     if filtered:
         return filtered

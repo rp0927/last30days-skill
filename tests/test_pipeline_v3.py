@@ -122,6 +122,20 @@ class PipelineV3Tests(unittest.TestCase):
         self.assertNotIn("jobs", report.items_by_source)
         self.assertNotIn("hiring_signals", report.artifacts)
 
+    def test_korea_lite_mock_run_omits_default_noise_sources(self):
+        report = pipeline.run(
+            topic="업스테이지 Upstage AI",
+            config={"LAST30DAYS_REASONING_PROVIDER": "gemini", "LAST30DAYS_PRESET": "korea-lite"},
+            depth="quick",
+            mock=True,
+        )
+        self.assertEqual("korea-lite", report.artifacts["preset"])
+        self.assertIn("google_news_rss_kr", report.items_by_source)
+        self.assertIn("gdelt_kr", report.items_by_source)
+        self.assertNotIn("polymarket", report.items_by_source)
+        self.assertNotIn("hackernews", report.items_by_source)
+        self.assertNotIn("jobs", report.items_by_source)
+
     def test_single_word_generic_topic_does_not_add_jobs(self):
         report = pipeline.run(
             topic="bitcoin",

@@ -146,6 +146,44 @@ class CliV3Tests(unittest.TestCase):
             cli.resolve_requested_sources(None, {"LAST30DAYS_DEFAULT_SEARCH": "  "})
         )
 
+    def test_resolve_requested_sources_uses_korea_lite_preset(self):
+        self.assertEqual(
+            [
+                "google_news_rss_kr",
+                "gdelt_kr",
+                "korea_site_links",
+                "youtube",
+                "github",
+                "grounding",
+            ],
+            cli.resolve_requested_sources(None, {"LAST30DAYS_PRESET": "korea-lite"}),
+        )
+
+    def test_resolve_requested_sources_korea_lite_can_disable_community_links(self):
+        self.assertEqual(
+            ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "grounding"],
+            cli.resolve_requested_sources(
+                None,
+                {"LAST30DAYS_PRESET": "korea-lite", "_korea_community": "off"},
+            ),
+        )
+
+    def test_explicit_search_wins_over_korea_lite_preset(self):
+        self.assertEqual(
+            ["reddit"],
+            cli.resolve_requested_sources("reddit", {"LAST30DAYS_PRESET": "korea-lite"}),
+        )
+
+    def test_build_parser_accepts_korea_lite_flags(self):
+        parser = cli.build_parser()
+        args, extra = parser.parse_known_args(
+            ["--preset", "korea-lite", "--korea-community", "off", "업스테이지"]
+        )
+        self.assertEqual("korea-lite", args.preset)
+        self.assertEqual("off", args.korea_community)
+        self.assertEqual(["업스테이지"], args.topic)
+        self.assertEqual([], extra)
+
     def test_resolve_requested_sources_invalid_config_default_names_env_var(self):
         with self.assertRaises(SystemExit) as exc:
             cli.resolve_requested_sources(
@@ -236,6 +274,12 @@ class CliV3Tests(unittest.TestCase):
         cli.ensure_supported_python((3, 12, 0))
 
     def test_missing_sources_for_promo_prefers_reddit_x_then_web(self):
+        self.assertIsNone(
+            cli._missing_sources_for_promo(
+                {"available_sources": ["google_news_rss_kr"]},
+                preset="korea-lite",
+            ),
+        )
         self.assertEqual(
             "both",
             cli._missing_sources_for_promo({"available_sources": ["youtube"]}),

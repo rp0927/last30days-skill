@@ -63,6 +63,9 @@ def _render_badge() -> list[str]:
 
 SOURCE_LABELS = {
     "grounding": "Web",
+    "google_news_rss_kr": "Google News KR",
+    "gdelt_kr": "GDELT KR",
+    "korea_site_links": "Korean Community Links",
     "hackernews": "Hacker News",
     "truthsocial": "Truth Social",
     "linkedin": "LinkedIn",
@@ -133,6 +136,11 @@ def render_compact(report: schema.Report, cluster_limit: int = 8, fun_level: str
     if report.warnings:
         lines.append("## Warnings")
         lines.extend(f"- {warning}" for warning in report.warnings)
+        lines.append("")
+
+    korea_lite_frame = _render_korea_lite_frame(report)
+    if korea_lite_frame:
+        lines.extend(korea_lite_frame)
         lines.append("")
 
     # LAW 7 backstop: emit the DEGRADED RUN WARNING block BEFORE the evidence
@@ -1361,6 +1369,62 @@ def _render_source_coverage(report: schema.Report) -> list[str]:
     return lines
 
 
+def _render_korea_lite_frame(report: schema.Report) -> list[str]:
+    if report.artifacts.get("preset") != "korea-lite":
+        return []
+
+    items = [
+        item
+        for source_items in report.items_by_source.values()
+        for item in source_items
+    ]
+    manual_items = [
+        item for item in items
+        if isinstance(item.metadata, dict) and item.metadata.get("manual_only")
+    ]
+    auto_items = [item for item in items if item not in manual_items]
+    dated_auto = [item for item in auto_items if item.published_at]
+    active_source_count = sum(1 for source_items in report.items_by_source.values() if source_items)
+    confidence = "보류"
+    if len(dated_auto) >= 6 and len(report.items_by_source) >= 2:
+        confidence = "중간"
+    elif dated_auto:
+        confidence = "낮음"
+
+    lines = [
+        "## Korea-Lite Korean Report Frame",
+        "",
+        f"- 판정: 보류 - API key 없이 수집 가능한 공개 뉴스/RSS와 수동 확인 링크만 사용했습니다. 신뢰도: {confidence}.",
+        f"- 신호 강도: 자동 수집 {len(auto_items)}건, 수동 확인 링크 {len(manual_items)}건, 활성 출처 {active_source_count}개.",
+        "- 여론 리포트: 긍정, 불만, 반복 요구, 구매/도입 장벽, 확산 채널 순서로 요약하세요.",
+        "- 한계: 공식 Naver/Kakao API 미사용, 커뮤니티 본문 미수집, X/Grok Build는 외부 보조 검증 단계임을 명시하세요.",
+        "",
+        "## Korea-Lite Source Audit",
+        "",
+        "| 구분 | 출처 | 날짜 | 관련도 | 제목/URL |",
+        "|---|---|---|---|---|",
+    ]
+    audit_rows = sorted(
+        items,
+        key=lambda item: (
+            1 if isinstance(item.metadata, dict) and item.metadata.get("manual_only") else 0,
+            -(item.local_rank_score or 0.0),
+        ),
+    )[:12]
+    for item in audit_rows:
+        kind = "수동 확인" if isinstance(item.metadata, dict) and item.metadata.get("manual_only") else "자동 수집"
+        date_text = item.published_at or "날짜 없음"
+        relevance_text = f"{item.local_relevance:.2f}" if item.local_relevance is not None else "n/a"
+        title = _truncate(item.title.replace("|", "\\|"), 80)
+        title_link = f"[{title}]({item.url})" if item.url else title
+        lines.append(
+            f"| {kind} | {_source_label(item.source)} | {date_text} | {relevance_text} | {title_link} |"
+        )
+    if not audit_rows:
+        lines.append("| - | - | - | - | 수집된 항목 없음 |")
+    return lines
+
+
 # Known publications for the Web line of the emoji-tree footer.
 # Maps apex domain to a clean display name. Unknown domains fall back to
 # the bare domain string (protocol stripped, www. removed).
@@ -1495,6 +1559,9 @@ _FOOTER_SOURCES: list[tuple[str, str, str, str, list[tuple[str, str]]]] = [
     ("digg",        "⛏️", "Digg",         "cluster",  [("postCount", "posts"), ("uniqueAuthors", "authors")]),
     ("arxiv",       "📄", "arXiv",        "paper",    []),
     ("techmeme",    "📰", "Techmeme",     "headline", []),
+    ("google_news_rss_kr", "🇰🇷", "Google News KR", "item", []),
+    ("gdelt_kr",    "🌏", "GDELT KR",     "article",  []),
+    ("korea_site_links", "🔎", "Korean Community Links", "link", []),
     ("trustpilot",  "⭐", "Trustpilot",   "review",   [("reviews", "reviews")]),
     # Jobs must appear so a scoped --hiring-signals run (jobs-only) still emits
     # the LAW 5 footer; without it the footer was dropped entirely.

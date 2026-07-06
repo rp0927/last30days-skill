@@ -129,6 +129,9 @@ SOURCE_COMPLETION_ORDER = [
     "digg",
     "arxiv",
     "techmeme",
+    "google_news_rss_kr",
+    "gdelt_kr",
+    "korea_site_links",
     "trustpilot",
 ]
 
@@ -147,6 +150,9 @@ SOURCE_COMPLETION_META = {
     "digg": ("Digg", "cluster", "clusters", Colors.YELLOW),
     "arxiv": ("arXiv", "paper", "papers", Colors.RED),
     "techmeme": ("Techmeme", "headline", "headlines", Colors.CYAN),
+    "google_news_rss_kr": ("Google News KR", "item", "items", Colors.GREEN),
+    "gdelt_kr": ("GDELT KR", "article", "articles", Colors.GREEN),
+    "korea_site_links": ("Korean Community Links", "link", "links", Colors.CYAN),
     "trustpilot": ("Trustpilot", "review", "reviews", Colors.GREEN),
 }
 

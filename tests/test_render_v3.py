@@ -115,6 +115,41 @@ class RenderV3Tests(unittest.TestCase):
         text = render.render_compact(report)
         self.assertIn("## Source Errors", text)
 
+    def test_render_compact_includes_korea_lite_frame_and_audit(self):
+        report = sample_report()
+        auto_item = schema.SourceItem(
+            item_id="kr1",
+            source="google_news_rss_kr",
+            title="업스테이지 뉴스",
+            body="업스테이지 관련 뉴스",
+            url="https://news.google.com/rss/articles/mock",
+            container="news.google.com",
+            published_at="2026-03-15",
+            date_confidence="high",
+            snippet="업스테이지 관련 뉴스",
+            metadata={},
+        )
+        manual_item = schema.SourceItem(
+            item_id="ksl1",
+            source="korea_site_links",
+            title="FMKorea manual community check: 업스테이지",
+            body="Manual verification link",
+            url="https://www.google.com/search?q=site%3Afmkorea.com+upstage",
+            container="fmkorea.com",
+            metadata={"manual_only": True},
+        )
+        report.items_by_source = {
+            "google_news_rss_kr": [auto_item],
+            "korea_site_links": [manual_item],
+        }
+        report.artifacts["preset"] = "korea-lite"
+        text = render.render_compact(report)
+        self.assertIn("## Korea-Lite Korean Report Frame", text)
+        self.assertIn("판정: 보류", text)
+        self.assertIn("## Korea-Lite Source Audit", text)
+        self.assertIn("| 자동 수집 | Google News KR | 2026-03-15 |", text)
+        self.assertIn("| 수동 확인 | Korean Community Links | 날짜 없음 |", text)
+
 
 class OutputEnvelopeTests(unittest.TestCase):
     """LAW 6 envelope comments: scope "pass through verbatim" unambiguously.
