@@ -115,7 +115,7 @@ class RenderV3Tests(unittest.TestCase):
         text = render.render_compact(report)
         self.assertIn("## Source Errors", text)
 
-    def test_render_compact_includes_korea_lite_frame_and_audit(self):
+    def test_render_compact_renders_korea_lite_as_korean_report(self):
         report = sample_report()
         auto_item = schema.SourceItem(
             item_id="kr1",
@@ -175,14 +175,20 @@ class RenderV3Tests(unittest.TestCase):
         report.artifacts["preset"] = "korea-lite"
         report.artifacts["grok_x_query_pack"] = ["업스테이지", "Document Parse"]
         text = render.render_compact(report)
-        self.assertIn("## Korea-Lite Korean Deep Report Frame", text)
-        self.assertIn("판정: 공개 신호", text)
+        self.assertIn("# test topic 공개 신호 점검 보고서", text)
+        self.assertIn("## 1. 핵심 판정", text)
+        self.assertIn("## 2. 이번에 확인된 신호", text)
+        self.assertIn("## 8. 원자료 감사표", text)
+        self.assertIn("| 판정 | 공개 신호 긍정, 사용자 여론 판단 보류 |", text)
         self.assertIn("공개 신호 점검", text)
         self.assertIn("200개 이상 기업", text)
         self.assertIn("Document Parse", text)
-        self.assertIn("Grok Build에서 확인할 X 검증 큐", text)
+        self.assertIn("Grok Build X 검증 큐", text)
         self.assertNotIn("요약하세요", text)
-        self.assertIn("## Korea-Lite Source Audit", text)
+        self.assertNotIn("Safety note", text)
+        self.assertNotIn("## Ranked Evidence Clusters", text)
+        self.assertNotIn("## Source Coverage", text)
+        self.assertNotIn("PASS-THROUGH FOOTER", text)
         self.assertIn("| 사용 | 뉴스 | Google News KR | 2026-03-15 |", text)
         self.assertIn("| 사용 | 뉴스 | Korea Deep Enrichment | 2026-03-15 |", text)
         self.assertIn("| 제외 권장 | 개발자 | GitHub | 날짜 없음 |", text)
