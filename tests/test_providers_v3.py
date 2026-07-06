@@ -44,6 +44,16 @@ class ProvidersV3Tests(unittest.TestCase):
         self.assertEqual("local-score", runtime.rerank_model)
         self.assertIsNone(client)
 
+    def test_explicit_local_runtime_ignores_available_api_keys(self):
+        runtime, client = providers.resolve_runtime(
+            {"LAST30DAYS_REASONING_PROVIDER": "local", "GOOGLE_API_KEY": "test"},
+            depth="deep",
+        )
+        self.assertEqual("local", runtime.reasoning_provider)
+        self.assertEqual("deterministic", runtime.planner_model)
+        self.assertEqual("local-score", runtime.rerank_model)
+        self.assertIsNone(client)
+
     def test_explicit_gemini_without_key_still_raises(self):
         with self.assertRaises(RuntimeError):
             providers.resolve_runtime(

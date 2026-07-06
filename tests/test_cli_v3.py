@@ -150,6 +150,7 @@ class CliV3Tests(unittest.TestCase):
         self.assertEqual(
             [
                 "google_news_rss_kr",
+                "korea_deep_enrichment",
                 "gdelt_kr",
                 "korea_site_links",
                 "youtube",
@@ -161,7 +162,7 @@ class CliV3Tests(unittest.TestCase):
 
     def test_resolve_requested_sources_korea_lite_can_disable_community_links(self):
         self.assertEqual(
-            ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "grounding"],
+            ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "grounding"],
             cli.resolve_requested_sources(
                 None,
                 {"LAST30DAYS_PRESET": "korea-lite", "_korea_community": "off"},

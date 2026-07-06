@@ -129,6 +129,34 @@ class RenderV3Tests(unittest.TestCase):
             snippet="업스테이지 관련 뉴스",
             metadata={},
         )
+        deep_item = schema.SourceItem(
+            item_id="kde1",
+            source="korea_deep_enrichment",
+            title="업스테이지 컴퍼니 출범",
+            body="업스테이지 컴퍼니 수직 통합 기사 본문",
+            url="https://example.co.kr/upstage-company",
+            container="example.co.kr",
+            published_at="2026-03-15",
+            date_confidence="high",
+            snippet="200개 이상 기업 도입",
+            metadata={
+                "body_fetched": True,
+                "evidence_type": "news",
+                "metrics": ["200개 이상 기업", "누적 7,300억 원 투자"],
+                "strategy_signals": ["업스테이지 컴퍼니"],
+                "products": ["Document Parse"],
+            },
+        )
+        low_relevance_github = schema.SourceItem(
+            item_id="gh1",
+            source="github",
+            title="Unrelated GitHub issue",
+            body="No entity match",
+            url="https://github.com/example/repo/issues/1",
+            container="github.com",
+            metadata={},
+            local_relevance=0.0,
+        )
         manual_item = schema.SourceItem(
             item_id="ksl1",
             source="korea_site_links",
@@ -140,15 +168,25 @@ class RenderV3Tests(unittest.TestCase):
         )
         report.items_by_source = {
             "google_news_rss_kr": [auto_item],
+            "korea_deep_enrichment": [deep_item],
+            "github": [low_relevance_github],
             "korea_site_links": [manual_item],
         }
         report.artifacts["preset"] = "korea-lite"
+        report.artifacts["grok_x_query_pack"] = ["업스테이지", "Document Parse"]
         text = render.render_compact(report)
-        self.assertIn("## Korea-Lite Korean Report Frame", text)
-        self.assertIn("판정: 보류", text)
+        self.assertIn("## Korea-Lite Korean Deep Report Frame", text)
+        self.assertIn("판정: 공개 신호", text)
+        self.assertIn("공개 신호 점검", text)
+        self.assertIn("200개 이상 기업", text)
+        self.assertIn("Document Parse", text)
+        self.assertIn("Grok Build에서 확인할 X 검증 큐", text)
+        self.assertNotIn("요약하세요", text)
         self.assertIn("## Korea-Lite Source Audit", text)
-        self.assertIn("| 자동 수집 | Google News KR | 2026-03-15 |", text)
-        self.assertIn("| 수동 확인 | Korean Community Links | 날짜 없음 |", text)
+        self.assertIn("| 사용 | 뉴스 | Google News KR | 2026-03-15 |", text)
+        self.assertIn("| 사용 | 뉴스 | Korea Deep Enrichment | 2026-03-15 |", text)
+        self.assertIn("| 제외 권장 | 개발자 | GitHub | 날짜 없음 |", text)
+        self.assertIn("| 수동확인 | 수동확인 | Korean Community Links | 날짜 없음 |", text)
 
 
 class OutputEnvelopeTests(unittest.TestCase):

@@ -46,6 +46,7 @@ class PlannerV3Tests(unittest.TestCase):
                 "hackernews",
                 "polymarket",
                 "google_news_rss_kr",
+                "korea_deep_enrichment",
                 "gdelt_kr",
                 "korea_site_links",
                 "youtube",
@@ -53,6 +54,7 @@ class PlannerV3Tests(unittest.TestCase):
             ],
             requested_sources=[
                 "google_news_rss_kr",
+                "korea_deep_enrichment",
                 "gdelt_kr",
                 "korea_site_links",
                 "youtube",
@@ -64,6 +66,7 @@ class PlannerV3Tests(unittest.TestCase):
         )
         sources = plan.subqueries[0].sources
         self.assertIn("google_news_rss_kr", sources)
+        self.assertIn("korea_deep_enrichment", sources)
         self.assertIn("gdelt_kr", sources)
         self.assertNotIn("polymarket", sources)
         self.assertNotIn("hackernews", sources)

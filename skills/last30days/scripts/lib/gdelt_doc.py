@@ -48,6 +48,12 @@ def search_gdelt_doc(
         return [], artifact
     articles = data.get("articles") or []
     items = parse_gdelt_articles(articles, limit=count)
+    for item in items:
+        item.setdefault("metadata", {})
+        item["metadata"]["search_query"] = query
+        item["metadata"]["relevance_queries"] = [query, clean_query]
+        item["metadata"]["evidence_type"] = "news"
+        item["metadata"]["body_fetched"] = False
     artifact["resultCount"] = len(items)
     return items, artifact
 

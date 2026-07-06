@@ -45,6 +45,27 @@ class NormalizeV3Tests(unittest.TestCase):
         )
         self.assertEqual([], normalized)
 
+    def test_korea_deep_enrichment_keeps_official_pages_without_dates(self):
+        items = [
+            {
+                "id": "kdo-1",
+                "title": "Upstage Document Parse",
+                "url": "https://www.upstage.ai/products/document-parse",
+                "snippet": "Document Parse product evidence",
+                "date": None,
+                "metadata": {"evidence_type": "official", "body_fetched": True},
+            }
+        ]
+        normalized = normalize.normalize_source_items(
+            "korea_deep_enrichment",
+            items,
+            "2026-02-15",
+            "2026-03-17",
+            freshness_mode="strict_recent",
+        )
+        self.assertEqual(1, len(normalized))
+        self.assertIsNone(normalized[0].published_at)
+
     def test_youtube_top_comments_passthrough_with_field_mapping(self):
         """YT comments from enrich_with_comments use likes/text; normalize must
         carry them into metadata as the Reddit-compatible {score, excerpt} shape."""

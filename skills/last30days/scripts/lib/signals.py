@@ -25,6 +25,7 @@ SOURCE_QUALITY = {
     "tiktok": 0.58,
     "jobs": 0.72,
     "google_news_rss_kr": 0.78,
+    "korea_deep_enrichment": 0.82,
     "gdelt_kr": 0.74,
     "korea_site_links": 0.35,
 }
@@ -45,6 +46,16 @@ def local_relevance(
     )
     hashtags = item.metadata.get("hashtags") if isinstance(item.metadata, dict) else None
     score = relevance.token_overlap_relevance(ranking_query, text, hashtags=hashtags)
+    if isinstance(item.metadata, dict):
+        extra_queries = item.metadata.get("relevance_queries") or []
+        if isinstance(extra_queries, str):
+            extra_queries = [extra_queries]
+        for extra_query in extra_queries:
+            if extra_query:
+                score = max(
+                    score,
+                    relevance.token_overlap_relevance(str(extra_query), text, hashtags=hashtags),
+                )
 
     # High-engagement YouTube floor: official videos with millions of views
     # often have titles that don't keyword-match the query (e.g., "YE - FATHER

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from collections import Counter
 from datetime import date
 from urllib.parse import urlparse
@@ -64,6 +65,7 @@ def _render_badge() -> list[str]:
 SOURCE_LABELS = {
     "grounding": "Web",
     "google_news_rss_kr": "Google News KR",
+    "korea_deep_enrichment": "Korea Deep Enrichment",
     "gdelt_kr": "GDELT KR",
     "korea_site_links": "Korean Community Links",
     "hackernews": "Hacker News",
@@ -1384,26 +1386,85 @@ def _render_korea_lite_frame(report: schema.Report) -> list[str]:
     ]
     auto_items = [item for item in items if item not in manual_items]
     dated_auto = [item for item in auto_items if item.published_at]
+    enriched_items = [
+        item for item in items
+        if item.source == "korea_deep_enrichment" or (
+            isinstance(item.metadata, dict) and item.metadata.get("body_fetched")
+        )
+    ]
+    community_body_items = [
+        item for item in items
+        if item.source in {"reddit", "x", "youtube", "tiktok", "instagram", "threads", "trustpilot"}
+        and item.body
+        and not (isinstance(item.metadata, dict) and item.metadata.get("manual_only"))
+    ]
     active_source_count = sum(1 for source_items in report.items_by_source.values() if source_items)
-    confidence = "보류"
-    if len(dated_auto) >= 6 and len(report.items_by_source) >= 2:
+    confidence = "낮음"
+    if len(enriched_items) >= 2 and len(dated_auto) >= 4:
+        confidence = "중간 이상"
+    elif len(dated_auto) >= 3 or enriched_items:
         confidence = "중간"
-    elif dated_auto:
-        confidence = "낮음"
+    public_signal = "중간 이상" if confidence in {"중간", "중간 이상"} else "낮음"
+    user_sentiment = "중간 이상" if len(community_body_items) >= 3 else "낮음/부족"
+    frame_label = "여론 리포트" if len(community_body_items) >= 3 else "공개 신호 점검"
+    confirmed = _korea_lite_confirmed_facts(enriched_items or auto_items)
+    grok_queries = report.artifacts.get("grok_x_query_pack") or _extract_grok_pack(report)
+    next_actions = [
+        "감사표의 수동 확인 링크에서 커뮤니티 원문을 사람 검토로 확인",
+        "핵심 숫자는 공식 발표/IR/보도자료와 교차 확인",
+    ]
+    if grok_queries:
+        next_actions.append("Grok Build에서 X 검증 큐 실행")
 
     lines = [
-        "## Korea-Lite Korean Report Frame",
+        "## Korea-Lite Korean Deep Report Frame",
         "",
-        f"- 판정: 보류 - API key 없이 수집 가능한 공개 뉴스/RSS와 수동 확인 링크만 사용했습니다. 신뢰도: {confidence}.",
-        f"- 신호 강도: 자동 수집 {len(auto_items)}건, 수동 확인 링크 {len(manual_items)}건, 활성 출처 {active_source_count}개.",
-        "- 여론 리포트: 긍정, 불만, 반복 요구, 구매/도입 장벽, 확산 채널 순서로 요약하세요.",
-        "- 한계: 공식 Naver/Kakao API 미사용, 커뮤니티 본문 미수집, X/Grok Build는 외부 보조 검증 단계임을 명시하세요.",
+        f"- 판정: 공개 신호 {public_signal}, 사용자 여론 {user_sentiment}.",
+        f"- 근거 강도: 자동 수집 {len(auto_items)}건, 본문 추출 {len(enriched_items)}건, 수동 확인 링크 {len(manual_items)}건, 활성 출처 {active_source_count}개.",
+        f"- 리포트 성격: {frame_label}.",
+        "",
+        "### 이번에 확인된 것",
+        "",
+    ]
+    if confirmed:
+        for fact in confirmed[:16]:
+            lines.append(f"- {fact}")
+    else:
+        lines.append("- 본문 기반 정량 신호는 아직 확인되지 않았습니다.")
+    lines.extend([
+        "",
+        "### 아직 판단 불가한 것",
+        "",
+        "- 커뮤니티/X/리뷰 본문은 자동 수집하지 않았거나 3건 미만입니다.",
+        "- Naver/Kakao 공식 API와 로그인 기반 커뮤니티 본문은 이번 범위에서 제외했습니다.",
+        "",
+        "### 다음 검증 액션",
+        "",
+    ])
+    for action in next_actions:
+        lines.append(f"- {action}")
+    if grok_queries:
+        lines.extend([
+            "",
+            "### Grok Build에서 확인할 X 검증 큐",
+            "",
+        ])
+        for query_text in grok_queries[:8]:
+            lines.append(f"- {query_text}")
+    lines.extend([
+        "",
+        "### 한계",
+        "",
+        "- 공식 Naver/Kakao API 미사용.",
+        "- 로그인·쿠키 기반 커뮤니티 본문 미수집.",
+        "- X/Grok Build는 자동 API 수집이 아니라 외부 보조 검증 큐로만 제공.",
         "",
         "## Korea-Lite Source Audit",
         "",
-        "| 구분 | 출처 | 날짜 | 관련도 | 제목/URL |",
-        "|---|---|---|---|---|",
-    ]
+        "| 판정 | 근거 유형 | 출처 | 날짜 | 중복 | 본문 | 관련도 | 제목/URL |",
+        "|---|---|---|---|---|---|---|---|",
+    ])
+    duplicate_groups = _korea_lite_duplicate_groups(items)
     audit_rows = sorted(
         items,
         key=lambda item: (
@@ -1412,17 +1473,129 @@ def _render_korea_lite_frame(report: schema.Report) -> list[str]:
         ),
     )[:12]
     for item in audit_rows:
-        kind = "수동 확인" if isinstance(item.metadata, dict) and item.metadata.get("manual_only") else "자동 수집"
+        decision = _korea_lite_audit_status(item)
+        evidence_type = _korea_lite_evidence_type(item)
         date_text = item.published_at or "날짜 없음"
+        duplicate_text = duplicate_groups.get(item.item_id, "-")
+        body_text = _korea_lite_body_status(item)
         relevance_text = f"{item.local_relevance:.2f}" if item.local_relevance is not None else "n/a"
         title = _truncate(item.title.replace("|", "\\|"), 80)
         title_link = f"[{title}]({item.url})" if item.url else title
         lines.append(
-            f"| {kind} | {_source_label(item.source)} | {date_text} | {relevance_text} | {title_link} |"
+            f"| {decision} | {evidence_type} | {_source_label(item.source)} | {date_text} | {duplicate_text} | {body_text} | {relevance_text} | {title_link} |"
         )
     if not audit_rows:
-        lines.append("| - | - | - | - | 수집된 항목 없음 |")
+        lines.append("| - | - | - | - | - | - | - | 수집된 항목 없음 |")
     return lines
+
+
+def _korea_lite_confirmed_facts(items: list[schema.SourceItem]) -> list[str]:
+    grouped: dict[str, list[str]] = {
+        "metrics": [],
+        "strategy_signals": [],
+        "products": [],
+    }
+    for item in items:
+        meta = item.metadata if isinstance(item.metadata, dict) else {}
+        for key in grouped:
+            values = meta.get(key) or []
+            if isinstance(values, str):
+                values = [values]
+            for value in values:
+                text = str(value).strip()
+                if text and text not in grouped[key]:
+                    grouped[key].append(text)
+    grouped["products"] = _korea_lite_prioritize_products(grouped["products"])
+    facts: list[str] = []
+    for key, limit in (("metrics", 7), ("strategy_signals", 3), ("products", 6)):
+        for value in grouped[key][:limit]:
+            if value not in facts:
+                facts.append(value)
+    return facts
+
+
+def _korea_lite_prioritize_products(products: list[str]) -> list[str]:
+    priority = [
+        "Document Parse",
+        "Solar Pro",
+        "Solar Mini",
+        "Solar",
+        "Timely",
+        "TimelyAI",
+        "Daum",
+        "AXZ",
+        "다음",
+        "타임리",
+    ]
+    ordered = [product for product in priority if product in products]
+    ordered.extend(product for product in products if product not in ordered)
+    return ordered
+
+
+def _extract_grok_pack(report: schema.Report) -> list[str]:
+    packs: list[str] = []
+    for artifact in report.artifacts.get("grounding", []) or []:
+        if isinstance(artifact, dict):
+            for query_text in artifact.get("grok_x_query_pack") or []:
+                if query_text not in packs:
+                    packs.append(query_text)
+    return packs
+
+
+def _korea_lite_audit_status(item: schema.SourceItem) -> str:
+    meta = item.metadata if isinstance(item.metadata, dict) else {}
+    if meta.get("manual_only") or meta.get("audit_status") == "manual_check":
+        return "수동확인"
+    if meta.get("audit_status") == "exclude":
+        return "제외 권장"
+    if item.source == "github" and (item.local_relevance is None or item.local_relevance <= 0.05):
+        return "제외 권장"
+    if item.local_relevance is not None and item.local_relevance <= 0.08:
+        return "제외 권장"
+    return "사용"
+
+
+def _korea_lite_evidence_type(item: schema.SourceItem) -> str:
+    meta = item.metadata if isinstance(item.metadata, dict) else {}
+    if meta.get("manual_only"):
+        return "수동확인"
+    evidence_type = str(meta.get("evidence_type") or "").lower()
+    if evidence_type == "official":
+        return "공식"
+    if evidence_type == "developer":
+        return "개발자"
+    if item.source == "github":
+        return "개발자"
+    if item.source in {"reddit", "x", "youtube", "tiktok", "instagram", "threads", "trustpilot", "korea_site_links"}:
+        return "커뮤니티"
+    return "뉴스"
+
+
+def _korea_lite_body_status(item: schema.SourceItem) -> str:
+    meta = item.metadata if isinstance(item.metadata, dict) else {}
+    if meta.get("manual_only"):
+        return "수동"
+    if meta.get("body_fetched"):
+        return "수집"
+    return "제목/스니펫"
+
+
+def _korea_lite_duplicate_groups(items: list[schema.SourceItem]) -> dict[str, str]:
+    buckets: dict[str, list[schema.SourceItem]] = {}
+    for item in items:
+        key = " ".join(re.sub(r"[^\w가-힣]+", " ", item.title.lower()).split())[:48]
+        if key:
+            buckets.setdefault(key, []).append(item)
+    out: dict[str, str] = {}
+    group_index = 1
+    for group in buckets.values():
+        if len(group) <= 1:
+            continue
+        label = f"D{group_index}"
+        group_index += 1
+        for item in group:
+            out[item.item_id] = label
+    return out
 
 
 # Known publications for the Web line of the emoji-tree footer.
@@ -1560,6 +1733,7 @@ _FOOTER_SOURCES: list[tuple[str, str, str, str, list[tuple[str, str]]]] = [
     ("arxiv",       "📄", "arXiv",        "paper",    []),
     ("techmeme",    "📰", "Techmeme",     "headline", []),
     ("google_news_rss_kr", "🇰🇷", "Google News KR", "item", []),
+    ("korea_deep_enrichment", "🇰🇷", "Korea Deep Enrichment", "item", []),
     ("gdelt_kr",    "🌏", "GDELT KR",     "article",  []),
     ("korea_site_links", "🔎", "Korean Community Links", "link", []),
     ("trustpilot",  "⭐", "Trustpilot",   "review",   [("reviews", "reviews")]),

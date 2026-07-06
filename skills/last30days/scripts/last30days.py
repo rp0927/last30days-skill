@@ -115,6 +115,7 @@ def resolve_requested_sources(args_search: str | None, config: dict) -> list[str
     if str(config.get("LAST30DAYS_PRESET") or "").strip().lower() == "korea-lite":
         sources = [
             "google_news_rss_kr",
+            "korea_deep_enrichment",
             "gdelt_kr",
             "korea_site_links",
             "youtube",

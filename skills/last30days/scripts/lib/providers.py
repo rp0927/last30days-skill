@@ -198,6 +198,7 @@ _MODEL_DEFAULTS: dict[str, tuple[str, str]] = {
     "openai": (OPENAI_DEFAULT, OPENAI_DEFAULT),
     "xai": (XAI_DEFAULT, XAI_DEFAULT),
     "openrouter": (OPENROUTER_DEFAULT, OPENROUTER_DEFAULT),
+    "local": ("deterministic", "local-score"),
 }
 
 
@@ -258,6 +259,14 @@ def resolve_runtime(config: dict[str, Any], depth: str) -> tuple[schema.Provider
                 rerank_model="local-score",
                 x_search_backend=_resolve_x_backend(config),
             ), None
+
+    if provider_name == "local":
+        return schema.ProviderRuntime(
+            reasoning_provider="local",
+            planner_model="deterministic",
+            rerank_model="local-score",
+            x_search_backend=_resolve_x_backend(config),
+        ), None
 
     planner_model, rerank_model = _resolve_model_pins(config, depth, provider_name)
 

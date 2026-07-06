@@ -33,24 +33,24 @@ ALLOWED_INTENTS = {
 }
 ALLOWED_CLUSTER_MODES = {"none", "story", "workflow", "market", "debate"}
 QUICK_SOURCE_PRIORITY = {
-    "factual": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x", "xquik"],
-    "product": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "jobs", "reddit", "x", "xquik", "tiktok"],
-    "concept": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x", "xquik"],
-    "opinion": ["google_news_rss_kr", "gdelt_kr", "youtube", "korea_site_links", "reddit", "x", "xquik", "hackernews"],
-    "how_to": ["youtube", "google_news_rss_kr", "gdelt_kr", "github", "reddit", "x", "xquik", "hackernews"],
-    "comparison": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "reddit", "x", "xquik", "hackernews"],
-    "breaking_news": ["google_news_rss_kr", "gdelt_kr", "youtube", "korea_site_links", "x", "xquik", "reddit", "hackernews", "polymarket"],
-    "prediction": ["google_news_rss_kr", "gdelt_kr", "youtube", "polymarket", "x", "xquik", "hackernews", "reddit"],
+    "factual": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x", "xquik"],
+    "product": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "jobs", "reddit", "x", "xquik", "tiktok"],
+    "concept": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x", "xquik"],
+    "opinion": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "korea_site_links", "reddit", "x", "xquik", "hackernews"],
+    "how_to": ["youtube", "google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "github", "reddit", "x", "xquik", "hackernews"],
+    "comparison": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "reddit", "x", "xquik", "hackernews"],
+    "breaking_news": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "korea_site_links", "x", "xquik", "reddit", "hackernews", "polymarket"],
+    "prediction": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "polymarket", "x", "xquik", "hackernews", "reddit"],
 }
 SOURCE_PRIORITY = {
-    "factual": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x"],
-    "product": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "jobs", "reddit", "x", "tiktok", "hackernews"],
-    "concept": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x"],
-    "opinion": ["google_news_rss_kr", "gdelt_kr", "youtube", "korea_site_links", "reddit", "x", "stocktwits", "hackernews"],
-    "how_to": ["youtube", "google_news_rss_kr", "gdelt_kr", "github", "reddit", "x", "hackernews"],
-    "comparison": ["google_news_rss_kr", "gdelt_kr", "youtube", "github", "reddit", "x", "hackernews"],
-    "breaking_news": ["google_news_rss_kr", "gdelt_kr", "youtube", "korea_site_links", "x", "stocktwits", "reddit", "hackernews", "polymarket"],
-    "prediction": ["google_news_rss_kr", "gdelt_kr", "youtube", "polymarket", "stocktwits", "x", "hackernews", "reddit"],
+    "factual": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x"],
+    "product": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "jobs", "reddit", "x", "tiktok", "hackernews"],
+    "concept": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "hackernews", "reddit", "x"],
+    "opinion": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "korea_site_links", "reddit", "x", "stocktwits", "hackernews"],
+    "how_to": ["youtube", "google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "github", "reddit", "x", "hackernews"],
+    "comparison": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "reddit", "x", "hackernews"],
+    "breaking_news": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "korea_site_links", "x", "stocktwits", "reddit", "hackernews", "polymarket"],
+    "prediction": ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "polymarket", "stocktwits", "x", "hackernews", "reddit"],
 }
 SOURCE_LIMITS = {
     "quick": {
@@ -93,6 +93,7 @@ SOURCE_CAPABILITIES = {
     "perplexity": {"web", "reference", "analysis"},
     "jobs": {"jobs", "company_signal", "link"},
     "google_news_rss_kr": {"web", "reference", "link", "news"},
+    "korea_deep_enrichment": {"web", "reference", "link", "news", "analysis", "company_signal"},
     "gdelt_kr": {"web", "reference", "link", "news"},
     "korea_site_links": {"link", "manual_check", "social"},
 }
@@ -415,7 +416,7 @@ def _fallback_plan(
         if requested_sources:
             requested_sources = ['grounding'] + [s for s in requested_sources if s != 'grounding']
     if language == 'ko':
-        front = [s for s in ("google_news_rss_kr", "gdelt_kr", "youtube", "github", "korea_site_links") if s in available_sources]
+        front = [s for s in ("google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "youtube", "github", "korea_site_links") if s in available_sources]
         available_sources = front + [s for s in available_sources if s not in front]
         if requested_sources:
             requested_front = [s for s in front if s in requested_sources]
@@ -575,6 +576,7 @@ def _default_source_weights(intent: str, sources: list[str]) -> dict[str, float]
                 base[source] += bonus
     for source, bonus in {
         "google_news_rss_kr": 1.2,
+        "korea_deep_enrichment": 1.1,
         "gdelt_kr": 0.9,
         "korea_site_links": 0.2,
     }.items():

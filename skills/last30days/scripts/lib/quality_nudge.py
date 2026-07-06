@@ -23,6 +23,7 @@ SOURCE_LABELS = {
     "x": "X/Twitter",
     "youtube": "YouTube",
     "reddit": "Reddit",
+    "korea_deep_enrichment": "Korea Deep Enrichment",
 }
 
 

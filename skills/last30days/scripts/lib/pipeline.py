@@ -28,6 +28,7 @@ from . import (
     hiring_signals,
     instagram,
     jobs,
+    korea_deep_enrichment,
     korea_site_links,
     linkedin,
     normalize,
@@ -115,12 +116,13 @@ MOCK_AVAILABLE_SOURCES = [
     "jobs",
     "linkedin",
     "google_news_rss_kr",
+    "korea_deep_enrichment",
     "gdelt_kr",
     "korea_site_links",
 ]
 
 
-KOREA_LITE_SOURCES = ["google_news_rss_kr", "gdelt_kr", "korea_site_links"]
+KOREA_LITE_SOURCES = ["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr", "korea_site_links"]
 
 
 def normalize_requested_sources(sources: list[str] | None) -> list[str] | None:
@@ -227,7 +229,7 @@ def available_sources(
     if requested_sources and "xiaohongshu" in requested_sources and env.is_xiaohongshu_available(config):
         available.append("xiaohongshu")
     if korea_lite_enabled or requested_set & set(KOREA_LITE_SOURCES):
-        available.extend(["google_news_rss_kr", "gdelt_kr"])
+        available.extend(["google_news_rss_kr", "korea_deep_enrichment", "gdelt_kr"])
         if str(config.get("_korea_community") or "links").lower() != "off":
             available.append("korea_site_links")
     # Threads: opt-in via INCLUDE_SOURCES (same pattern as perplexity/linkedin).
@@ -382,6 +384,7 @@ def run(
     if not requested_sources and str(config.get("LAST30DAYS_PRESET") or "").lower() == "korea-lite":
         requested_sources = [
             "google_news_rss_kr",
+            "korea_deep_enrichment",
             "gdelt_kr",
             "korea_site_links",
             "youtube",
@@ -640,7 +643,14 @@ def run(
                 source, raw_items, from_date, to_date,
                 freshness_mode=plan.freshness_mode,
                 ranking_query=subquery.ranking_query,
+                search_query=subquery.search_query,
             )
+            if not normalized:
+                if artifact:
+                    bundle.artifacts.setdefault("grounding", []).append(artifact)
+                    if artifact.get("grok_x_query_pack"):
+                        bundle.artifacts["grok_x_query_pack"] = artifact["grok_x_query_pack"]
+                continue
             # Jobs is exempt from per_stream_limit: a careers board is a complete
             # snapshot of open roles, and truncating it to the default 12 drops
             # strategic postings (the whole point of hiring-signals coverage).
@@ -649,6 +659,8 @@ def run(
             bundle.add_items(subquery.label, source, normalized)
             if artifact:
                 bundle.artifacts.setdefault("grounding", []).append(artifact)
+                if artifact.get("grok_x_query_pack"):
+                    bundle.artifacts["grok_x_query_pack"] = artifact["grok_x_query_pack"]
 
     # Phase 2: supplemental entity-based searches
     _run_supplemental_searches(
@@ -770,12 +782,21 @@ def _normalize_score_dedupe(
     to_date: str,
     freshness_mode: str,
     ranking_query: str,
+    search_query: str | None = None,
 ) -> list[schema.SourceItem]:
     """Normalize, annotate, prune, dedupe, and extract snippets for a batch of raw items."""
     normalized = normalize.normalize_source_items(
         source, raw_items, from_date, to_date,
         freshness_mode=freshness_mode,
     )
+    if source in KOREA_LITE_SOURCES and search_query:
+        for item in normalized:
+            if not isinstance(item.metadata, dict):
+                item.metadata = {}
+            queries = item.metadata.get("relevance_queries") or []
+            if isinstance(queries, str):
+                queries = [queries]
+            item.metadata["relevance_queries"] = list(dict.fromkeys([search_query, *queries]))
     prepared_query = relevance.PreparedQuery(ranking_query)
     lookback_window_days = (
         datetime.strptime(to_date, "%Y-%m-%d").date()
@@ -1341,6 +1362,16 @@ def _retrieve_stream(
         return [], {}
     from_date, to_date = date_range
     if mock:
+        if source == "korea_deep_enrichment" and depth == "quick":
+            return [], {
+                "label": "korea_deep_enrichment",
+                "mock": True,
+                "skipped": "quick depth skips body enrichment",
+                "webSearchQueries": [subquery.search_query],
+                "resultCount": 0,
+                "fetchedCount": 0,
+                "grok_x_query_pack": korea_deep_enrichment.build_grok_x_query_pack(subquery.search_query),
+            }
         return _mock_stream_results(source, subquery)
     if source == "grounding":
         return grounding.web_search(
@@ -1348,6 +1379,9 @@ def _retrieve_stream(
     if source == "google_news_rss_kr":
         return google_news_rss_kr.search_google_news_rss_kr(
             subquery.search_query, from_date, to_date, depth=depth)
+    if source == "korea_deep_enrichment":
+        return korea_deep_enrichment.search_korea_deep_enrichment(
+            subquery.search_query, from_date, to_date, depth=depth, topic=raw_topic or topic)
     if source == "gdelt_kr":
         return gdelt_doc.search_gdelt_doc(
             subquery.search_query, from_date, to_date, depth=depth)
@@ -1720,6 +1754,38 @@ def _mock_stream_results(source: str, subquery: schema.SubQuery) -> tuple[list[d
                 "metadata": {"locale": "ko-KR", "source_name": "Example Korea"},
             }
         ],
+        "korea_deep_enrichment": [
+            {
+                "id": "KDE1",
+                "title": f"{subquery.search_query} deep Korean market signal",
+                "url": "https://example.co.kr/upstage-company",
+                "source_domain": "example.co.kr",
+                "snippet": (
+                    "업스테이지 컴퍼니 | 200개 이상 기업 도입 | 상반기 신규 계약액 전년도 전체 실적 초과 | "
+                    "누적 7,300억 원 투자 | 타임리 600여 기관 활용 | Document Parse"
+                ),
+                "date": dates.get_date_range(4)[0],
+                "date_confidence": "high",
+                "relevance": 0.9,
+                "why_relevant": "Mock Korea deep enrichment result",
+                "metadata": {
+                    "body_fetched": True,
+                    "extraction_status": "fetched",
+                    "source_kind": "news_enriched",
+                    "evidence_type": "news",
+                    "audit_status": "use",
+                    "strategy_signals": ["업스테이지 컴퍼니", "모델-에이전트-포털 수직 통합"],
+                    "metrics": [
+                        "200개 이상 기업",
+                        "상반기 신규 계약액 전년도 전체 실적 초과",
+                        "누적 7,300억 원 투자",
+                        "타임리 600여 기관",
+                    ],
+                    "products": ["Solar Pro", "Document Parse", "Timely", "Daum"],
+                    "relevance_queries": [subquery.search_query, "업스테이지", "Upstage AI"],
+                },
+            }
+        ],
         "gdelt_kr": [
             {
                 "id": "GD1",
@@ -1864,5 +1930,14 @@ def _mock_stream_results(source: str, subquery: schema.SubQuery) -> tuple[list[d
             "mock": True,
             "webSearchQueries": [subquery.search_query],
             "resultCount": 1,
+        }
+    if source == "korea_deep_enrichment":
+        return payloads.get(source, []), {
+            "label": "korea_deep_enrichment",
+            "mock": True,
+            "webSearchQueries": [subquery.search_query],
+            "resultCount": 1,
+            "fetchedCount": 1,
+            "grok_x_query_pack": korea_deep_enrichment.build_grok_x_query_pack(subquery.search_query),
         }
     return payloads.get(source, []), {}
